@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="en">
+<!--
+  web_page.html - "Engraved Control Tablet" for The Neural Calibrator (Team 74, MS3)
+
+  Served by the Pico W at http://192.168.4.1/ . The build turns this file into a
+  C string (net/web_page.h), so edit THIS file, never the generated header.
+
+  How it works:
+    - Every 200 ms the page asks the Pico for GET /status (JSON) and redraws.
+      All game logic stays on the Pico; the page only shows the state.
+    - Buttons send GET /cmd?a=<speak|start|close|open|stop|again>.
+      'again' (PLAY AGAIN after success or failure) resets the station to the riddle.
+      CLOSE/OPEN repeat every 120 ms while held; the Pico stops the servo
+      by itself if the repeats stop (phone disconnected).
+-->
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Neural Calibrator</title>
+<style>
+  :root {
+    --bg: #1b1916; --card: #2c2924; --panel: #24211d; --ink: #e9e1d1;
+    --muted: #9b917f; --soft: #b9ae99; --gold: #d9a441; --gold-hi: #f3c46a;
+    --bad: #ff7a6b; --good: #6fd08f; --grid: #3a362f;
+  }
+  * { box-sizing: border-box }
+  body {
+    margin: 0; min-height: 100vh; padding: 16px; background: var(--bg); color: var(--ink);
+    font-family: Georgia, 'Times New Roman', serif;
+    display: flex; justify-content: center;
+  }
+  main { width: 100%; max-width: 460px; display: flex; flex-direction: column; gap: 14px }
+  .card {
+    padding: 24px 20px; border-radius: 14px; background: var(--card); text-align: center;
+    box-shadow: inset 0 2px 0 #3a362f, inset 0 -3px 0 #1c1a17, 0 10px 30px #0008;
+  }
+  header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px }
+  h1 { margin: 0; font-size: 18px; letter-spacing: 3px; color: var(--gold);
+       text-shadow: 0 1px 0 #000, 0 -1px 0 #4a443a }
+  #conn { font-size: 12px; color: var(--muted); white-space: nowrap }
+  #conn::before { content: '\25CF '; color: var(--bad) }
+  #conn.ok::before { color: var(--good) }
+  .sub { margin: 0 0 18px; font-size: 13px; letter-spacing: 2px; color: var(--muted);
+         text-transform: uppercase }
+  .riddle { font-style: italic; font-size: 18px; line-height: 1.5; margin: 0 0 18px }
+  .hint { font-size: 14px; line-height: 1.5; color: var(--soft); margin: 0 0 14px }
+  .bad { color: var(--bad); font-weight: bold }
+  .good { color: var(--good); font-weight: bold }
+  #say, #msg { min-height: 22px; margin: 14px 0 0 }
+  #replay { margin-top: 12px }
+  button {
+    font: inherit; font-weight: bold; letter-spacing: 2px; color: #1b1916;
+    background: var(--gold); border: 0; border-radius: 10px; padding: 16px; cursor: pointer;
+    touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none;
+  }
+  button:disabled { opacity: .35; cursor: default }
+  .wide { width: 100% }
+  .state { display: flex; align-items: center; justify-content: center; gap: 10px;
+           font-size: 18px; letter-spacing: 2px; margin-bottom: 16px }
+  .dot { width: 16px; height: 16px; border-radius: 50%; background: #555; flex: none }
+  .meter { position: relative; height: 34px; border-radius: 8px; background: var(--bg);
+           box-shadow: inset 0 2px 6px #000; overflow: hidden }
+  #zone { position: absolute; top: 0; bottom: 0; background: #3fae6a55;
+          border-left: 2px solid #3fae6a; border-right: 2px solid #3fae6a }
+  #bar { position: absolute; left: 0; top: 0; bottom: 0; width: 0;
+         background: linear-gradient(90deg, #8a6a2a, var(--gold)); transition: width .15s }
+  .read { margin: 10px 0 16px; font-size: 15px; color: var(--soft) }
+  .read b { font-size: 24px; color: var(--ink) }
+  .pad { display: grid; grid-template-columns: 1fr 1fr; gap: 12px }
+  .pad button { padding: 22px 0; font-size: 16px }
+  .pad button.on { background: var(--gold-hi) }
+  .pulse { animation: pulse 1s ease-in-out infinite }
+  @keyframes pulse { 50% { opacity: .45 } }
+  .flash { animation: fl .4s steps(2) infinite }
+  @keyframes fl { 50% { background: #f2c230 } }
+  [hidden] { display: none !important }
+
+  /* ---- Station monitor ---- */
+  .monitor { text-align: left; padding: 18px 16px }
+  .monitor h2 { margin: 0 0 12px; font-size: 13px; letter-spacing: 2px; color: var(--muted);
+                text-transform: uppercase; font-weight: normal }
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+  .tile { background: var(--panel); border-radius: 8px; padding: 8px 10px; min-width: 0 }
+  .tile span { display: block; font-size: 11px; letter-spacing: 1px; color: var(--muted);
+               text-transform: uppercase }
+  .tile b { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: bold;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+  .tile .dot { width: 12px; height: 12px }
+  .chart { position: relative; margin-top: 12px }
+  .chart h3 { margin: 0 0 6px; font-size: 13px; font-weight: normal; color: var(--soft) }
+  canvas { display: block; width: 100%; height: 140px; background: var(--panel); border-radius: 8px }
+  #tip { position: absolute; pointer-events: none; padding: 4px 8px; border-radius: 6px;
+         background: #000c; color: var(--ink); font-size: 12px; white-space: nowrap }
+</style>
+</head>
+<body>
+<main>
+
+  <!-- ===== Game area: one section visible at a time ===== -->
+  <section class="card">
+    <header><h1>THE NEURAL CALIBRATOR</h1><span id="conn">Connecting&hellip;</span></header>
+
+    <!-- Locked: riddle + Speak (also shown while listening / recognising) -->
+    <div id="locked">
+      <p class="sub" style="margin-top:14px">Tablet sealed</p>
+      <p class="riddle" id="riddle"></p>
+      <p class="hint">Press Speak, then say your answer into the station's microphone.</p>
+      <button id="speak" class="wide">&#127908; SPEAK</button>
+      <p id="say"></p>
+    </div>
+
+    <!-- Welcome: Start / Play again -->
+    <div id="welcome" hidden>
+      <p class="sub" style="margin-top:14px">Tablet unlocked</p>
+      <p class="hint">Close the gripper until the meter sits inside the green zone,
+        then let go of the controls and hold steady for 5 seconds.</p>
+      <button id="start" class="wide">START</button>
+    </div>
+
+    <!-- Control: grip meter + arrows (adjust / hold / success / fail) -->
+    <div id="ctrl" hidden>
+      <div class="state" style="margin-top:14px"><span class="dot" id="dot"></span><span id="mode"></span></div>
+      <div class="meter"><div id="zone"></div><div id="bar"></div></div>
+      <p class="read">Grip integrity <b id="units">0</b> / target <span id="tgt"></span></p>
+      <div class="pad">
+        <button id="open">&#9664; OPEN</button>
+        <button id="close">CLOSE &#9654;</button>
+      </div>
+      <p id="msg"></p>
+      <!-- after success, or after the failure sequence: reset to the riddle -->
+      <button id="replay" class="wide" hidden>PLAY AGAIN</button>
+    </div>
+  </section>
+
+  <!-- ===== Station monitor: every sensor and actuator, always visible ===== -->
+  <section class="card monitor">
+    <h2>Station monitor</h2>
+    <div class="tiles">
+      <div class="tile"><span>State</span><b id="m_state">&ndash;</b></div>
+      <div class="tile"><span>Status LED</span><b><i class="dot" id="m_ledd"></i><em id="m_led" style="font-style:normal">&ndash;</em></b></div>
+      <div class="tile"><span>Grip force (FSR)</span><b id="m_grip">&ndash;</b></div>
+      <div class="tile"><span>Gripper servo</span><b id="m_servo">&ndash;</b></div>
+      <div class="tile"><span>Reward motor</span><b id="m_motor">&ndash;</b></div>
+      <div class="tile"><span>Microphone</span><b id="m_mic">&ndash;</b></div>
+      <div class="tile"><span>AI recogniser</span><b id="m_ai">&ndash;</b></div>
+      <div class="tile"><span>AI heard</span><b id="m_heard">&ndash;</b></div>
+    </div>
+    <div class="chart">
+      <h3>Grip force, last 30 s (green band = target zone)</h3>
+      <canvas id="graph"></canvas>
+      <div id="tip" hidden></div>
+    </div>
+  </section>
+
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const POLL_MS = 200, HISTORY_S = 30;
+
+/* ---------- Commands to the Pico ---------- */
+function cmd(a) { return fetch('/cmd?a=' + a, { cache: 'no-store' }).catch(() => {}); }
+
+/* Hold-to-move: repeat CLOSE/OPEN every 120 ms while held, send 'stop' on release. */
+let held = null, repeat = null;
+function press(a) {
+  if (held === a) return;
+  release(); held = a; $(a).classList.add('on');
+  cmd(a); repeat = setInterval(() => cmd(a), 120);
+}
+function release() {
+  if (!held) return;
+  $(held).classList.remove('on'); held = null; clearInterval(repeat); cmd('stop');
+}
+['open', 'close'].forEach(id => {
+  const b = $(id);
+  b.addEventListener('pointerdown', e => {
+    e.preventDefault(); if (b.disabled) return;
+    b.setPointerCapture(e.pointerId); press(id);
+  });
+  ['pointerup', 'pointercancel', 'lostpointercapture'].forEach(ev => b.addEventListener(ev, release));
+});
+addEventListener('blur', release);
+document.addEventListener('visibilitychange', release);
+$('speak').onclick = () => cmd('speak');
+$('start').onclick = () => cmd('start');
+$('replay').onclick = () => cmd('again');
+
+/* ---------- Text and colours for each state ---------- */
+const STATE_NAMES = { locked: 'Locked', listening: 'Listening', recognising: 'Recognising',
+  welcome: 'Welcome', adjust: 'Adjust', hold: 'Hold', success: 'Success', fail: 'Failure' };
+const LED = { off: ['Off', '#555'], listen: ['Purple (mic)', '#a35bd6'], red: ['Red', '#e04a3a'],
+  blue: ['Blue', '#3a7be0'], green: ['Green', '#3fae6a'], flash: ['Red / yellow', '#e04a3a'] };
+const MODES = { adjust: 'ADJUSTMENT', hold: 'HOLD', success: 'SUCCESS', fail: 'FAILURE' };
+const CTRL_MSG = { adjust: 'Close the gripper gently…',
+  hold: 'Hold steady! Do not touch the controls.',
+  success: 'Calibrated! The reward has been released.',
+  fail: 'Grip lost. Releasing the crystal…',
+  fail_done: 'TRY AGAIN — press Play again.' };
+const LOCK_MSG = { wrong: ['Wrong answer — try again.', 'bad'],
+  unclear: ['Didn’t catch that — press Speak and try again.', 'bad'],
+  ai_offline: ['AI offline — start riddle_ai.py on the laptop.', 'bad'] };
+const MOTOR = { stopped: 'Stopped', release: 'CW – releasing reward', fail: 'CCW – failure cue' };
+
+/* ---------- Redraw from one /status snapshot ---------- */
+function render(s) {
+  const st = s.state;
+  const lockedish = st === 'locked' || st === 'listening' || st === 'recognising';
+  $('locked').hidden = !lockedish;
+  $('welcome').hidden = st !== 'welcome';
+  $('ctrl').hidden = !MODES[st];
+
+  // Locked screen
+  $('riddle').textContent = s.riddle;
+  $('speak').disabled = st !== 'locked' || !s.ai_online;
+  $('speak').classList.toggle('pulse', st === 'listening');
+  const say = $('say');
+  if (st === 'listening')        { say.textContent = '🎙 Listening… speak now'; say.className = 'good'; }
+  else if (st === 'recognising') { say.textContent = 'Thinking…'; say.className = ''; }
+  else if (!s.ai_online)         { [say.textContent, say.className] = LOCK_MSG.ai_offline; }
+  else if (LOCK_MSG[s.msg])      { [say.textContent, say.className] = LOCK_MSG[s.msg]; }
+  else                           { say.textContent = ''; }
+
+
+  // Control screen
+  if (MODES[st]) {
+    $('mode').textContent = st === 'hold' ? 'HOLD ' + (s.hold_left / 1000).toFixed(1) + ' s' : MODES[st];
+    $('dot').style.background = LED[s.led][1];
+    $('dot').classList.toggle('flash', s.led === 'flash');
+    $('bar').style.width = Math.min(100, s.units * 100 / s.max) + '%';
+    $('zone').style.left = ((s.target - s.tol) * 100 / s.max) + '%';
+    $('zone').style.width = (2 * s.tol * 100 / s.max) + '%';
+    $('units').textContent = s.units;
+    $('tgt').textContent = s.target + ' ± ' + s.tol;
+    const live = st === 'adjust';
+    $('open').disabled = $('close').disabled = !live;
+    if (!live) release();
+    // the failure sequence is over when the Pico says TRY AGAIN (after 5 s, gripper open)
+    const failDone = st === 'fail' && s.msg === 'try_again';
+    $('msg').textContent = CTRL_MSG[failDone ? 'fail_done' : st];
+    $('msg').className = st === 'fail' ? 'bad' : st === 'success' ? 'good' : '';
+    $('replay').hidden = !(st === 'success' || failDone);
+  } else release();
+
+  // Station monitor
+  $('m_state').textContent = STATE_NAMES[st] || st;
+  $('m_led').textContent = LED[s.led][0];
+  $('m_ledd').style.background = LED[s.led][1];
+  $('m_ledd').classList.toggle('flash', s.led === 'flash');
+  $('m_grip').textContent = s.units + ' / ' + s.target + ' ± ' + s.tol;
+  // open / closed angles can be either way round (depends on how the gripper is built)
+  const near = a => Math.abs(s.servo - a) < 1;
+  $('m_servo').textContent = s.servo.toFixed(0) + '°' + (near(s.servo_open) ? ' (open)' : near(s.servo_closed) ? ' (limit)' : '');
+  $('m_motor').textContent = MOTOR[s.motor] || s.motor;
+  $('m_mic').textContent = st === 'listening' ? 'Recording…' : 'Idle';
+  $('m_ai').textContent = s.ai_online ? 'Online' : 'Offline';
+  $('m_ai').className = s.ai_online ? 'good' : 'bad';
+  $('m_heard').textContent = s.heard ? '“' + s.heard + '”' : '–';
+
+  addSample(s);
+}
+
+/* ---------- Grip force graph (last 30 s) ---------- */
+const hist = [];                 // { t: ms, v: units }
+let scale = { max: 255, target: 180, tol: 5 };
+function addSample(s) {
+  const now = performance.now();
+  hist.push({ t: now, v: s.units });
+  while (hist.length && now - hist[0].t > HISTORY_S * 1000) hist.shift();
+  scale = { max: s.max, target: s.target, tol: s.tol };
+  drawGraph();
+}
+const cv = $('graph'), ctx = cv.getContext('2d');
+let hoverX = null;
+function drawGraph() {
+  const dpr = devicePixelRatio || 1, w = cv.clientWidth, h = cv.clientHeight;
+  if (cv.width !== w * dpr) { cv.width = w * dpr; cv.height = h * dpr; }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, w, h);
+  const padL = 32, padR = 8, padT = 8, padB = 18;
+  const X = t => padL + (1 - (performance.now() - t) / (HISTORY_S * 1000)) * (w - padL - padR);
+  const Y = v => padT + (1 - v / scale.max) * (h - padT - padB);
+
+  // target zone band + labels
+  ctx.fillStyle = '#3fae6a33';
+  ctx.fillRect(padL, Y(scale.target + scale.tol), w - padL - padR, Y(scale.target - scale.tol) - Y(scale.target + scale.tol));
+  ctx.strokeStyle = '#3a362f'; ctx.lineWidth = 1;
+  ctx.fillStyle = '#9b917f'; ctx.font = '11px Georgia'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+  [0, scale.target, scale.max].forEach(v => {
+    ctx.beginPath(); ctx.moveTo(padL, Y(v)); ctx.lineTo(w - padR, Y(v)); ctx.stroke();
+    ctx.fillText(v, padL - 4, Y(v));
+  });
+  ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+  ctx.fillText('-30 s', padL, h - 4); ctx.textAlign = 'right'; ctx.fillText('now', w - padR, h - 4);
+
+  // the force line
+  if (hist.length > 1) {
+    ctx.strokeStyle = '#d9a441'; ctx.lineWidth = 2; ctx.lineJoin = 'round';
+    ctx.beginPath();
+    hist.forEach((p, i) => i ? ctx.lineTo(X(p.t), Y(p.v)) : ctx.moveTo(X(p.t), Y(p.v)));
+    ctx.stroke();
+  }
+
+  // hover: crosshair + tooltip with the nearest sample
+  const tip = $('tip');
+  if (hoverX === null || !hist.length) { tip.hidden = true; return; }
+  let best = hist[0];
+  hist.forEach(p => { if (Math.abs(X(p.t) - hoverX) < Math.abs(X(best.t) - hoverX)) best = p; });
+  const bx = X(best.t), by = Y(best.v);
+  ctx.strokeStyle = '#9b917f'; ctx.beginPath(); ctx.moveTo(bx, padT); ctx.lineTo(bx, h - padB); ctx.stroke();
+  ctx.fillStyle = '#d9a441'; ctx.strokeStyle = '#24211d'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(bx, by, 4, 0, 7); ctx.fill(); ctx.stroke();
+  tip.hidden = false;
+  tip.textContent = best.v + ' units, ' + ((performance.now() - best.t) / 1000).toFixed(1) + ' s ago';
+  tip.style.left = Math.min(bx + 8, w - tip.offsetWidth) + 'px';
+  tip.style.top = (cv.offsetTop + Math.max(0, by - 30)) + 'px';
+}
+cv.addEventListener('pointermove', e => { hoverX = e.offsetX; drawGraph(); });
+cv.addEventListener('pointerleave', () => { hoverX = null; drawGraph(); });
+
+/* ---------- Poll the Pico ---------- */
+let fails = 0;
+async function poll() {
+  try {
+    const r = await fetch('/status', { cache: 'no-store' });
+    render(await r.json());
+    fails = 0; $('conn').textContent = 'Connected'; $('conn').className = 'ok';
+  } catch (e) {
+    if (++fails > 3) { $('conn').textContent = 'Connection lost'; $('conn').className = ''; }
+  }
+  setTimeout(poll, POLL_MS);
+}
+poll();
+</script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+MS_03 - Team 74 - The Neural Calibrator
+Prompts used during coding/debugging (prompts only, no chat history)
+====================================================================
+
+1.  okay now i want to implement milestone 3 let's go. i have the pico w
+2.  would A be hard to implement ??
+3.  am i required to use the microphone according to the descriptions
+4.  now u have everything. is it required ??
+5.  okay let's start. tell me how to record and what python compiler to use and everything i need to do that u can't step by step
+6.  until i get the correct cord can we write the code
+7.  speak button shouldn't the riddle be made with the AI twist to be generated ??
+8.  one fixed riddle if the description doesn't require more
+9.  sum up i'm not reading all that
+10. i got the cable
+11. the name NeuralCallibrator-74 doesn't appear
+12. (photos of the board's chips) / THIS IS the microcontroller it has written on it rp2040 pico w-2023
+13. if we do the workaround will i need to change any pins
+14. okay we will buy the pico w but for now keep that aside and lets start implimenting the webpage that will display everything
+15. wait wait. before i connect any usb ... when i press speak and say anything it says didn't catch that, wrong answer ... but when i connect the pico ... the page opens automatically to the adjustment of the gripper without i even say echo
+16. i want every time i press on the local host link it open the page from the beginning which is locked because once i succeed it is always in
+17. i want after success to have button play again and when it is pressed it reset and back again to the riddle page and when failure also button play again and reset to the riddle page
+18. perfect now remember ms2 the modes that we created to check each component alone i want you to forget all this because we want to do the full project ... i want the code with the webpage that we just did with the logic of every component to be sync together with the AI twist with the gripper closing and opening the gripper with the reward release when item holds for 5 second with everything

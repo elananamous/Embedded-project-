@@ -1,0 +1,6 @@
+build*/
+__pycache__/
+**/.venv/
+**/laptop/model/
+**/laptop/clips/
+.superpowers/
