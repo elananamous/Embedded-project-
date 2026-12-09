@@ -1,0 +1,9 @@
+[
+  {
+    "name": "Arm GCC Toolchain",
+    "compilers": {
+      "C": "C:/VSARM/armcc/bin/arm-none-eabi-gcc.exe",
+      "CXX": "C:/VSARM/armcc/bin/arm-none-eabi-g++.exe"
+    }
+  }
+]

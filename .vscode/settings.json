@@ -1,0 +1,12 @@
+{
+  "cmake.generator": "MinGW Makefiles",
+  "cmake.configureOnOpen": true,
+  "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
+  "cmake.configureEnvironment": {
+    "PICO_SDK_PATH": "C:/VSARM/sdk/pico/pico-sdk",
+    "PICO_TOOLCHAIN_PATH": "C:/VSARM/armcc/bin"
+  },
+  "cmake.configureSettings": {
+    "picotool_DIR": "C:/VSARM/picotool"
+  }
+}
