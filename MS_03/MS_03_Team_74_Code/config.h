@@ -95,12 +95,12 @@
 
 /* Grip target zone with hysteresis: enter Hold when within TOL_ENTER,
  * fail Hold only when outside the wider TOL_HOLD, so noise alone can't fail. */
-/* Grip target. The game (Project Description) uses 180.
- * TEMPORARY bench test 2026-11-29: 250, because a firm finger squeeze saturates
- * the FSR at 255 and can be held steady. Set back to 180 for the real station.
+/* Grip target. The Project Description's example is 180; the station uses 250
+ * (team decision): our gripper pushes the FSR to its 255 ceiling, and a firm
+ * grip near the top can be held steady. MS_03_Team_74_Diagram uses 250 too.
  * (The PC unit tests always build with 180, see tests/host/run_tests.sh.) */
 #ifndef GRIP_TARGET_UNITS
-#define GRIP_TARGET_UNITS       250     /* TEMPORARY bench value: the gripper saturates the FSR at 255. Real game: 180 */
+#define GRIP_TARGET_UNITS       250     /* Hold zone 245..255; the Hold fails only if the force drops below 235 */
 #endif
 #define GRIP_TOL_ENTER          5
 #define GRIP_TOL_HOLD           15      /* FSR drifts ~13 units while held still (measured 2026-11-29) */

@@ -2,7 +2,7 @@
 
 The complete escape-room station: speak the riddle's answer into the station's
 microphone, the laptop AI recognises it and unlocks the web page, then close the
-gripper on the crystal until the force is **180 ± 5**, hold it for **5 s**, and the
+gripper on the crystal until the force is **250 ± 5**, hold it for **5 s**, and the
 reward drops. Runs on a **Raspberry Pi Pico W** with **FreeRTOS**.
 
 ## How the parts fit together
@@ -69,9 +69,9 @@ The only interrupt we add (DMA, microphone) just notifies `audio_task`. Waits us
    - silence/unsure → "Didn't catch that"
    - no AI answer in 10 s → "AI offline"
 2. **Welcome:** **Start** → **Adjust** (LED red). Hold CLOSE / OPEN to move the gripper (live grip meter).
-3. Force within 180 ± 5 **and** arrows released → **Hold** (LED blue, 5 s countdown).
+3. Force within 250 ± 5 **and** arrows released → **Hold** (LED blue, 5 s countdown).
 4. Held 5 s → **Success** (LED green, reward motor turns half a turn). **PLAY AGAIN** → back to the riddle.
-5. Force leaves 180 ± 15 during Hold (the FSR drifts ~13 units while held still) → **Fail** (LED red/yellow for 5 s, then gripper opens, "TRY AGAIN"). **PLAY AGAIN** → back to the riddle.
+5. Force leaves 250 ± 15 during Hold (the FSR drifts ~13 units while held still) → **Fail** (LED red/yellow for 5 s, then gripper opens, "TRY AGAIN"). **PLAY AGAIN** → back to the riddle.
    The description's CCW motor cue is switched off (`FAIL_MOTOR_CUE 0` in `config.h`): our reward chute drops a coin in either direction.
 
 **Reset button (GP14, the old MS2 mode button):** from any state, back to the riddle; the gripper opens and the motor stops.

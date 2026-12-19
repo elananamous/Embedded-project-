@@ -26,10 +26,14 @@
 %
 % Test inputs (From Workspace blocks, one successful round):
 %   speak pulse 1 s, AI verdict "correct" (ai = 1) at 4 s, start at 5 s,
-%   CLOSE held 6-9 s while the force ramps to 180, PLAY AGAIN at 17 s.
+%   CLOSE held 6-9 s while the force ramps to 250, PLAY AGAIN at 17 s.
 %   ai codes: 0 none, 1 correct, 2 wrong, 3 unclear.
 % Outputs: led (0 off, 1 red, 2 blue, 3 green, 4 yellow, 5 purple/listening),
-%          servo_deg, motor (% , + = CW, - = CCW).
+%          servo_deg (180 = open, 0 = closed, as GRIP_OPEN/CLOSED_DEG in config.h),
+%          motor (% , + = CW, - = CCW).
+% Hold: enter when |force - 250| <= 5, fail when |force - 250| > 15
+%       (target GRIP_TARGET_UNITS = 250 in config.h)
+%       (GRIP_TOL_ENTER / GRIP_TOL_HOLD: the FSR drifts ~13 units held still).
 
 modelName = 'MS_03_Team_74_Diagram';
 chartName = 'Neural_Calibrator';
@@ -48,9 +52,9 @@ ch.SampleTime     = '0.05';
 inNames = {'speak', 'start', 'again', 'arrow', 'force', 'ai'};
 for k = 1:numel(inNames), addData(ch, inNames{k}, 'Input', ''); end
 addData(ch, 'led',       'Output', '0');
-addData(ch, 'servo_deg', 'Output', '20');
+addData(ch, 'servo_deg', 'Output', '180');
 addData(ch, 'motor',     'Output', '0');
-addData(ch, 'angle',     'Local',  '20');
+addData(ch, 'angle',     'Local',  '180');
 
 %% Local events (broadcast with send)
 for ev = {'IN_ZONE', 'WIN', 'LOSE', 'RESET'}
@@ -60,7 +64,7 @@ for ev = {'IN_ZONE', 'WIN', 'LOSE', 'RESET'}
 end
 
 %% Top level (exclusive): the riddle, then the Session
-locked = addState(ch, sprintf('Locked\nentry: led = 0;\nmotor = 0;\nangle = 20;\nservo_deg = angle;'), [30 40 180 100]);
+locked = addState(ch, sprintf('Locked\nentry: led = 0;\nmotor = 0;\nangle = 180;\nservo_deg = angle;'), [30 40 180 100]);
 listen = addState(ch, sprintf('Listening\nentry: led = 5;'), [30 200 180 55]);
 recog  = addState(ch, sprintf('Recognising\nentry: led = 0;'), [30 320 180 55]);
 welcome = addState(ch, sprintf('Welcome\nentry: led = 0;'), [30 450 180 55]);
@@ -82,12 +86,12 @@ adj   = addState(ctrl, sprintf('Adjust\nentry: led = 1;'), [290 100 195 55]);
 holdS = addState(ctrl, sprintf('Hold\nentry:\n send(IN_ZONE);'), [290 220 195 60]);
 won   = addState(ctrl, sprintf('Won\nentry:\n send(WIN);'), [282 350 95 70]);
 lost  = addState(ctrl, sprintf('Lost\nentry:\n send(LOSE);'), [392 350 95 70]);
-ldone = addState(ctrl, sprintf('LostDone\n(TRY AGAIN)'), [392 470 95 55]);
+ldone = addState(ctrl, 'LostDone', [392 470 95 55]);     % page shows TRY AGAIN
 fin   = addState(ctrl, 'Finished', [330 580 120 45]);
 addDefault(ctrl, adj);
-addTrans(ctrl, adj,   holdS, sprintf('[arrow == 0 &&\nabs(force - 180) <= 5]'), 6, 0, [395 170]);
+addTrans(ctrl, adj,   holdS, '[arrow == 0 && abs(force - 250) <= 5]', 6, 0, [395 170]);
 addTrans(ctrl, holdS, won,   'after(5,sec)',                         7, 0, [290 305]);
-addTrans(ctrl, holdS, lost,  sprintf('[abs(force -\n180) > 8]'),     5, 0, [420 295]);
+addTrans(ctrl, holdS, lost,  '[abs(force - 250) > 15]',     5, 0, [420 295]);
 addTrans(ctrl, lost,  ldone, 'after(5,sec)',                         6, 0, [440 440]);
 addTrans(ctrl, won,   fin,   sprintf('[again == 1]\n{send(RESET);}'), 6, 11, [285 500]);
 addTrans(ctrl, ldone, fin,   sprintf('[again == 1]\n{send(RESET);}'), 6, 1, [400 535]);
@@ -95,11 +99,11 @@ addTrans(ctrl, ldone, fin,   sprintf('[again == 1]\n{send(RESET);}'), 6, 1, [400
 %% Region 2: Gripper - servo, with the nested super-state Manual
 grip   = addState(session, 'Gripper', [515 50 225 605]);
 manual = addState(grip, 'Manual', [525 95 205 340]);
-closing = addState(manual, sprintf('Closing\nduring:\n angle = min(angle + 1, 160);\n servo_deg = angle;'), [555 125 165 70]);
+closing = addState(manual, sprintf('Closing\nduring:\n angle = max(angle - 1, 0);\n servo_deg = angle;'), [555 125 165 70]);
 idle    = addState(manual, 'Idle', [555 255 165 40]);
-opening = addState(manual, sprintf('Opening\nduring:\n angle = max(angle - 1, 20);\n servo_deg = angle;'), [555 355 165 70]);
-releasing = addState(grip, sprintf('Releasing\n(5 s, LED flashing)'), [525 470 205 50]);
-released  = addState(grip, sprintf('Released\nentry: angle = 20;\n servo_deg = angle;'), [525 575 205 60]);
+opening = addState(manual, sprintf('Opening\nduring:\n angle = min(angle + 1, 180);\n servo_deg = angle;'), [555 355 165 70]);
+releasing = addState(grip, 'Releasing', [525 470 205 50]);   % 5 s while the LED flashes
+released  = addState(grip, sprintf('Released\nentry: angle = 180;\n servo_deg = angle;'), [525 575 205 60]);
 addDefault(grip, manual);
 addDefaultLeft(manual, idle);
 addTrans(manual, idle,    closing, '[arrow == 1]',  1, 5,  [655 215]);
@@ -118,7 +122,7 @@ flash = addState(ledR, 'FailFlash', [850 380 125 230]);
 fRed  = addState(flash, sprintf('FlashRed\nentry: led = 1;'),    [860 420 105 45]);
 fYel  = addState(flash, sprintf('FlashYellow\nentry: led = 4;'), [860 545 105 45]);
 addDefault(ledR, red);
-addDefaultLeft(flash, fRed);
+addDefault(flash, fRed);         % from above: on the left it would start inside Green
 addTrans(ledR, red,  blue,  'IN_ZONE', 6, 0, [872 192]);
 addTrans(ledR, blue, green, 'WIN',     7, 0, [780 330]);
 addTrans(ledR, blue, flash, 'LOSE',    5, 0, [925 330]);
@@ -131,7 +135,7 @@ stopped = addState(mot, sprintf('Stopped\nentry: motor = 0;'), [1055 110 140 60]
 cw      = addState(mot, sprintf('Release_CW\nentry:\n motor = 60;'), [1005 310 110 70]);
 addDefault(mot, stopped);
 addTrans(mot, stopped, cw,      'WIN',  7, 1,  [1088 235]);
-addTrans(mot, cw,      stopped, sprintf('after(\n0.65,sec)'), 11, 9, [1002 205]);
+addTrans(mot, cw,      stopped, 'after(0.65,sec)', 11, 9, [1002 205]);
 
 %% Note explaining the four concepts (inside the chart, below Session)
 note = Stateflow.Annotation(ch);
@@ -148,7 +152,7 @@ inputs = {
     'start', '[0 0; 5 0; 5 1; 5.2 1; 5.2 0; 30 0]',          'off'
     'again', '[0 0; 17 0; 17 1; 17.2 1; 17.2 0; 30 0]',      'off'
     'arrow', '[0 0; 6 0; 6 1; 9 1; 9 0; 30 0]',              'off'
-    'force', '[0 0; 6 0; 9 180; 17 180; 17 0; 30 0]',        'on'
+    'force', '[0 0; 6 0; 9 250; 17 250; 17 0; 30 0]',        'on'
     'ai',    '[0 0; 4 0; 4 1; 4.2 1; 4.2 0; 30 0]',          'off'
 };
 for k = 1:size(inputs, 1)
